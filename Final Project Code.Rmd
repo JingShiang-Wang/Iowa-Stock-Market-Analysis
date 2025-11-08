@@ -1,0 +1,105 @@
+---
+title: "STAT 615 Final Project Code"
+output:
+  pdf_document: default
+  html_notebook: default
+---
+```{r, include=FALSE}
+knitr::opts_chunk$set(eval = FALSE)
+```
+
+## Input the file
+
+```{r}
+IOWA <- read.csv("Iowa_Economic_Indicators.csv")
+#colnames(IOWA)
+```
+
+## First regression to Agricultural Futures Profits Index
+
+```{r}
+plot(IOWA$Iowa.Stock.Market.Index ~ IOWA$Agricultural.Futures.Profits.Index, 
+     xlab = "Agricultural Futures Profits Index", ylab = "Stock Market Index")
+abline(lm(IOWA$Iowa.Stock.Market.Index ~ IOWA$Agricultural.Futures.Profits.Index), col = "red")
+summary(lm(IOWA$Iowa.Stock.Market.Index ~ IOWA$Agricultural.Futures.Profits.Index))
+```
+
+## Choosing which variable has the highest R-squared
+
+```{r}
+# first chooses all variables I want to do regression to Iowa Stock Market Index
+predictor_vars <- setdiff(names(IOWA), c("Iowa.Stock.Market.Index", "Month"))
+
+# do the regression to all variables seperately
+rsq_values <- sapply(predictor_vars, function(var) {
+  model <- lm(paste("Iowa.Stock.Market.Index~", var), data = IOWA)
+  summary(model)$r.squared  
+})
+
+# showing who has the highest R-squared
+names(rsq_values)[which.max(rsq_values)]
+```
+
+## According to the result above, do the regression to which has the highest R-squared
+
+```{r}
+plot(IOWA$Diesel.Fuel.Consumption..Gallons., IOWA$Iowa.Stock.Market.Index)
+abline(lm(IOWA$Iowa.Stock.Market.Index~IOWA$Diesel.Fuel.Consumption..Gallons.))
+summary(lm(IOWA$Iowa.Stock.Market.Index~IOWA$Diesel.Fuel.Consumption..Gallons.))
+```
+
+## Using smooth spline to fit the line iteratively
+
+```{r}
+library(splines)
+x <- IOWA$Diesel.Fuel.Consumption..Gallons.
+y <- IOWA$Iowa.Stock.Market.Index
+
+# first spline without weighted
+obj_old = smooth.spline(x,y, w = rep(1,length(x)))
+
+# criterion for stopping iteration
+caliper = .Machine$double.eps^0.5
+i = 0
+while(TRUE){
+    i = i+1
+    
+    # fit the weighted spline
+    res_obj_spline = smooth.spline(x, abs(residuals(obj_old)))
+    w = 1/(predict(res_obj_spline, x=x)$y)^2
+    obj_new = smooth.spline(x,y, w = w)
+    
+    #criterion for condition
+    criterion = mean(abs(predict(obj_old)$y-predict(obj_new)$y))
+    
+    #replace old with new
+    obj_old = obj_new
+    
+    #break condition
+    if(criterion < caliper) break;
+}
+#print(i)
+#obj_old$df
+
+plot(y~x, xlab = "Diesel Fuel Consumption", ylab = "Stock Market Index")
+lines(predict(obj_old),col="red")
+```
+
+## Using AIC to select model
+
+```{r}
+# to use the function 'step', we need to first fit the full model
+full_model <- lm(IOWA$Iowa.Stock.Market.Index~IOWA$Diesel.Fuel.Consumption..Gallons.+
+                                              IOWA$Avg.Weekly.Manufacturing.Hours +
+                                              IOWA$Residential.Building.Permits +
+                                              IOWA$New.Orders.Index +
+                                              IOWA$Avg.Weekly.Unemployment.Claims +
+                                              IOWA$Agricultural.Futures.Profits.Index +
+                                              IOWA$Non.Farm.Employment.Coincident.Index)
+
+# the function 'step' will automatically using AIC to fit the best model
+# ?step
+stepwise_model <- step(full_model, direction = "both", trace = 1)
+
+summary(stepwise_model)
+```
